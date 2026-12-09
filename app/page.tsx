@@ -1,23 +1,30 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { supabase } from '@/lib/supabase';
+import React, { useEffect, useState } from "react";
+import { supabase } from "../lib/supabase";
 import {
   LayoutDashboard,
   Receipt,
   Wallet,
-  FileBarChart,
+  FileBarChart2,
   LogOut,
   PlusCircle,
   CheckCircle2,
   Trash2,
   Printer,
   ShieldCheck,
-  AlertCircle,
-} from 'lucide-react';
+  UserCheck,
+  Sparkles,
+  LogIn,
+  X,
+  MapPin,
+  Clock,
+  Droplets,
+  ArrowRight,
+} from "lucide-react";
 
 type JobOrder = {
-  id: number;
+  id: string;
   job_no: string;
   customer_name: string;
   service_type: string;
@@ -25,448 +32,694 @@ type JobOrder = {
   rate_per_kg: number;
   addon_fee: number;
   total_amount: number;
-  payment_status: 'Paid - Cash' | 'Paid - GCash' | 'Unpaid - Receivable';
+  payment_status: string;
   order_date: string;
 };
 
 type Expense = {
-  id: number;
+  id: string;
   expense_date: string;
   category: string;
   description: string;
-  payment_mode: 'Cash' | 'GCash';
+  payment_mode: string;
   amount: number;
 };
 
-const SERVICE_RATES: Record<string, number> = {
-  'Wash-Dry-Fold': 35,
-  'Comforter & Linens': 45,
-  'Dry Only': 25,
-};
+export default function KnKWashLedgerAIS() {
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [loadingAuth, setLoadingAuth] = useState(true);
+  const [showLoginModal, setShowLoginModal] = useState(false);
 
-export default function KnKWashLedgerApp() {
-  // Auth State
-  const [session, setSession] = useState<any>(null);
-  const [email, setEmail] = useState('admin@knklaundry.demo');
-  const [password, setPassword] = useState('Demo1234!');
-  const [authError, setAuthError] = useState('');
-  const [loading, setLoading] = useState(true);
+  // Login Form State
+  const [emailInput, setEmailInput] = useState("admin@knklaundry.demo");
+  const [passwordInput, setPasswordInput] = useState("Demo1234!");
+  const [authError, setAuthError] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
 
-  // Navigation State
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'billing' | 'expenses' | 'reports'>('dashboard');
-
-  // Database Records
-  const [jobOrders, setJobOrders] = useState<JobOrder[]>([]);
+  // Navigation & Data State
+  const [activeTab, setActiveTab] = useState<
+    "dashboard" | "orders" | "expenses" | "reports"
+  >("dashboard");
+  const [orders, setOrders] = useState<JobOrder[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
 
-  // Job Order Form State
-  const [customerName, setCustomerName] = useState('');
-  const [serviceType, setServiceType] = useState('Wash-Dry-Fold');
-  const [weightKg, setWeightKg] = useState('6');
-  const [addonFee, setAddonFee] = useState('0');
-  const [paymentStatus, setPaymentStatus] = useState<'Paid - Cash' | 'Paid - GCash' | 'Unpaid - Receivable'>('Paid - Cash');
+  // New Job Order Form State
+  const [customerName, setCustomerName] = useState("");
+  const [serviceType, setServiceType] = useState("Wash-Dry-Fold");
+  const [weightKg, setWeightKg] = useState("8");
+  const [addonFee, setAddonFee] = useState("0");
+  const [paymentStatus, setPaymentStatus] = useState("Paid - Cash");
 
-  // Expense Form State
-  const [expCategory, setExpCategory] = useState('Detergents & Supplies');
-  const [expDescription, setExpDescription] = useState('');
-  const [expMode, setExpMode] = useState<'Cash' | 'GCash'>('Cash');
-  const [expAmount, setExpAmount] = useState('');
+  // New Expense Form State
+  const [expenseCategory, setExpenseCategory] = useState(
+    "Detergents & Supplies"
+  );
+  const [expenseDesc, setExpenseDesc] = useState("");
+  const [expenseMode, setExpenseMode] = useState("Cash");
+  const [expenseAmount, setExpenseAmount] = useState("");
 
-  // Determine Role based on logged-in email
-  const isAdmin = session?.user?.email?.toLowerCase().includes('admin');
-  const userRoleLabel = isAdmin ? 'Shop Owner (Admin)' : 'Front-Desk Attendant (Cashier)';
+  const isAdmin = userEmail === "admin@knklaundry.demo";
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setLoading(false);
-      if (session) fetchAllData();
+      setUserEmail(session?.user?.email ?? null);
+      setLoadingAuth(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      if (session) fetchAllData();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserEmail(session?.user?.email ?? null);
     });
 
-    return () => listener.subscription.unsubscribe();
+    return () => subscription.unsubscribe();
   }, []);
 
-  async function fetchAllData() {
-    const [ordersRes, expensesRes] = await Promise.all([
-      supabase.from('job_orders').select('*').order('id', { ascending: false }),
-      supabase.from('expenses').select('*').order('id', { ascending: false }),
-    ]);
+  useEffect(() => {
+    if (userEmail) {
+      fetchLedgerData();
+    }
+  }, [userEmail]);
 
-    if (ordersRes.data) setJobOrders(ordersRes.data as JobOrder[]);
-    if (expensesRes.data) setExpenses(expensesRes.data as Expense[]);
-  }
+  const fetchLedgerData = async () => {
+    setLoadingData(true);
+    const { data: orderData } = await supabase
+      .from("job_orders")
+      .select("*")
+      .order("created_at", { ascending: false });
 
-  async function handleLogin(e: React.FormEvent) {
+    const { data: expenseData } = await supabase
+      .from("expenses")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (orderData) setOrders(orderData);
+    if (expenseData) setExpenses(expenseData);
+    setLoadingData(false);
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthError('');
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) setAuthError(error.message);
-  }
+    setAuthError("");
+    setSigningIn(true);
+    const { error } = await supabase.auth.signInWithPassword({
+      email: emailInput,
+      password: passwordInput,
+    });
+    if (error) {
+      setAuthError(error.message);
+    } else {
+      setShowLoginModal(false);
+    }
+    setSigningIn(false);
+  };
 
-  async function handleLogout() {
+  const handleLogout = async () => {
     await supabase.auth.signOut();
-    setSession(null);
-  }
+    setOrders([]);
+    setExpenses([]);
+  };
 
-  // Real-time Job Order Fee Calculation
-  const currentRate = SERVICE_RATES[serviceType] || 35;
-  const computedJobTotal = useMemo(() => {
-    const w = parseFloat(weightKg) || 0;
-    const add = parseFloat(addonFee) || 0;
-    return w * currentRate + add;
-  }, [weightKg, currentRate, addonFee]);
+  const getRatePerKg = (service: string) => {
+    if (service === "Comforter & Linens") return 45;
+    if (service === "Express 3-Hour Wash") return 55;
+    return 35;
+  };
 
-  async function handleAddJobOrder(e: React.FormEvent) {
+  const handleAddOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerName.trim()) return;
+    const weight = parseFloat(weightKg) || 0;
+    const rate = getRatePerKg(serviceType);
+    const addon = parseFloat(addonFee) || 0;
+    const total = weight * rate + addon;
+    const jobNo = `KNK-${Math.floor(100 + Math.random() * 900)}`;
 
-    const nextNumber = 101 + jobOrders.length;
-    const jobNo = `KNK-${nextNumber}`;
-
-    const { error } = await supabase.from('job_orders').insert([
+    const { error } = await supabase.from("job_orders").insert([
       {
         job_no: jobNo,
         customer_name: customerName.trim(),
         service_type: serviceType,
-        weight_kg: parseFloat(weightKg) || 0,
-        rate_per_kg: currentRate,
-        addon_fee: parseFloat(addonFee) || 0,
-        total_amount: computedJobTotal,
+        weight_kg: weight,
+        rate_per_kg: rate,
+        addon_fee: addon,
+        total_amount: total,
         payment_status: paymentStatus,
       },
     ]);
 
     if (!error) {
-      setCustomerName('');
-      setWeightKg('6');
-      setAddonFee('0');
-      fetchAllData();
+      setCustomerName("");
+      setWeightKg("8");
+      setAddonFee("0");
+      fetchLedgerData();
     }
-  }
+  };
 
-  async function handleMarkAsPaid(id: number, method: 'Paid - Cash' | 'Paid - GCash') {
-    const { error } = await supabase
-      .from('job_orders')
-      .update({ payment_status: method })
-      .eq('id', id);
-    if (!error) fetchAllData();
-  }
+  const handleMarkPaid = async (id: string, mode: "Paid - Cash" | "Paid - GCash") => {
+    await supabase
+      .from("job_orders")
+      .update({ payment_status: mode })
+      .eq("id", id);
+    fetchLedgerData();
+  };
 
-  async function handleDeleteJobOrder(id: number) {
+  const handleDeleteOrder = async (id: string) => {
     if (!isAdmin) return;
-    const { error } = await supabase.from('job_orders').delete().eq('id', id);
-    if (!error) fetchAllData();
-  }
+    await supabase.from("job_orders").delete().eq("id", id);
+    fetchLedgerData();
+  };
 
-  async function handleAddExpense(e: React.FormEvent) {
+  const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amt = parseFloat(expAmount);
-    if (!expDescription.trim() || isNaN(amt) || amt <= 0) return;
+    const amt = parseFloat(expenseAmount);
+    if (!expenseDesc.trim() || isNaN(amt) || amt <= 0) return;
 
-    const { error } = await supabase.from('expenses').insert([
+    const { error } = await supabase.from("expenses").insert([
       {
-        category: expCategory,
-        description: expDescription.trim(),
-        payment_mode: expMode,
+        category: expenseCategory,
+        description: expenseDesc.trim(),
+        payment_mode: expenseMode,
         amount: amt,
       },
     ]);
 
     if (!error) {
-      setExpDescription('');
-      setExpAmount('');
-      fetchAllData();
+      setExpenseDesc("");
+      setExpenseAmount("");
+      fetchLedgerData();
     }
-  }
+  };
 
-  async function handleDeleteExpense(id: number) {
+  const handleDeleteExpense = async (id: string) => {
     if (!isAdmin) return;
-    const { error } = await supabase.from('expenses').delete().eq('id', id);
-    if (!error) fetchAllData();
-  }
-
-  // Accounting Aggregations
-  const metrics = useMemo(() => {
-    const cashSales = jobOrders
-      .filter((j) => j.payment_status === 'Paid - Cash')
-      .reduce((sum, j) => sum + Number(j.total_amount), 0);
-
-    const gcashSales = jobOrders
-      .filter((j) => j.payment_status === 'Paid - GCash')
-      .reduce((sum, j) => sum + Number(j.total_amount), 0);
-
-    const collectedRevenue = cashSales + gcashSales;
-
-    const pendingReceivables = jobOrders
-      .filter((j) => j.payment_status === 'Unpaid - Receivable')
-      .reduce((sum, j) => sum + Number(j.total_amount), 0);
-
-    const totalBilledRevenue = collectedRevenue + pendingReceivables;
-
-    const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount), 0);
-    const cashExpenses = expenses
-      .filter((e) => e.payment_mode === 'Cash')
-      .reduce((sum, e) => sum + Number(e.amount), 0);
-    const gcashExpenses = expenses
-      .filter((e) => e.payment_mode === 'GCash')
-      .reduce((sum, e) => sum + Number(e.amount), 0);
-
-    const netIncome = totalBilledRevenue - totalExpenses;
-    const netCashFlow = collectedRevenue - totalExpenses;
-
-    return {
-      cashSales,
-      gcashSales,
-      collectedRevenue,
-      pendingReceivables,
-      totalBilledRevenue,
-      totalExpenses,
-      cashExpenses,
-      gcashExpenses,
-      netIncome,
-      netCashFlow,
-    };
-  }, [jobOrders, expenses]);
+    await supabase.from("expenses").delete().eq("id", id);
+    fetchLedgerData();
+  };
 
   const formatPHP = (val: number) =>
-    `₱${val.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    "₱" +
+    val.toLocaleString("en-PH", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
 
-  if (loading) {
+  // Financial Calculations
+  const cashCollected = orders
+    .filter((o) => o.payment_status === "Paid - Cash")
+    .reduce((sum, o) => sum + Number(o.total_amount), 0);
+
+  const gcashCollected = orders
+    .filter((o) => o.payment_status === "Paid - GCash")
+    .reduce((sum, o) => sum + Number(o.total_amount), 0);
+
+  const accountsReceivable = orders
+    .filter((o) => o.payment_status === "Unpaid - Receivable")
+    .reduce((sum, o) => sum + Number(o.total_amount), 0);
+
+  const totalCollectedRevenue = cashCollected + gcashCollected;
+  const totalBilledRevenue = totalCollectedRevenue + accountsReceivable;
+
+  const cashExpenses = expenses
+    .filter((ex) => ex.payment_mode === "Cash")
+    .reduce((sum, ex) => sum + Number(ex.amount), 0);
+
+  const gcashExpenses = expenses
+    .filter((ex) => ex.payment_mode === "GCash")
+    .reduce((sum, ex) => sum + Number(ex.amount), 0);
+
+  const totalExpenses = cashExpenses + gcashExpenses;
+  const netIncomeAccrual = totalBilledRevenue - totalExpenses;
+  const netCashFlow = totalCollectedRevenue - totalExpenses;
+
+  if (loadingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-700">
-        Loading KnK WashLedger AIS...
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600 font-medium">
+        Initializing KnK WashLedger AIS...
       </div>
     );
   }
 
-  // MODULE 1: LOGIN INTERFACE
-  if (!session) {
+  // PUBLIC LANDING PAGE + POPUP LOGIN MODAL
+  if (!userEmail) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
-        <div className="max-w-md w-full bg-white rounded-xl shadow-md border border-slate-200 p-8">
-          <div className="text-center mb-6">
-            <span className="inline-block px-3 py-1 text-xs font-semibold bg-sky-100 text-sky-800 rounded-full mb-2">
-              Naga City, Camarines Sur
-            </span>
-            <h1 className="text-2xl font-bold text-slate-900">KnK WashLedger AIS</h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Job-Order Billing, Receivable &amp; Cash Flow System
+      <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
+        {/* Top Public Navbar */}
+        <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+          <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="bg-sky-600 text-white p-2 rounded-lg">
+                <Droplets className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="font-bold text-slate-900 text-lg tracking-tight">
+                  KnK Laundry Center
+                </span>
+                <span className="hidden sm:inline-block ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
+                  WashLedger AIS
+                </span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowLoginModal(true)}
+              className="inline-flex items-center gap-2 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold px-4 py-2 rounded-lg shadow-sm transition cursor-pointer"
+            >
+              <LogIn className="w-4 h-4" />
+              Staff & Admin Login
+            </button>
+          </div>
+        </header>
+
+        {/* Hero Section */}
+        <main className="flex-1">
+          <section className="max-w-6xl mx-auto px-6 py-16 md:py-24 grid md:grid-cols-2 gap-12 items-center">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-100 text-sky-800 text-xs font-semibold mb-5">
+                <MapPin className="w-3.5 h-3.5" />
+                Naga City, Camarines Sur
+              </div>
+              <h1 className="text-4xl md:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
+                Smart Laundry Operations &{" "}
+                <span className="text-sky-600">Accounting System</span>
+              </h1>
+              <p className="mt-4 text-slate-600 text-base md:text-lg leading-relaxed">
+                KnK WashLedger AIS digitizes job-order weighing, Cash & GCash
+                collection tracking, unpaid pickup receivables, and real-time
+                financial statements for KnK Laundry Center.
+              </p>
+
+              <div className="mt-8 flex flex-wrap gap-3">
+                <button
+                  onClick={() => setShowLoginModal(true)}
+                  className="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold px-6 py-3 rounded-xl shadow-sm transition cursor-pointer"
+                >
+                  Open AIS Portal
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Service Rates & System Highlights Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-lg p-6 md:p-8 space-y-6">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="font-bold text-slate-900 text-lg">
+                    Standard Laundry Rate Card
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Automated weight-based billing schedule
+                  </p>
+                </div>
+                <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full border border-emerald-200">
+                  Open Daily 7AM – 8PM
+                </span>
+              </div>
+
+              <div className="space-y-3 text-sm">
+                <div className="flex justify-between items-center p-3 rounded-xl bg-slate-50 border border-slate-100">
+                  <div>
+                    <p className="font-semibold text-slate-800">
+                      Wash-Dry-Fold (Regular)
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Standard clothes & everyday garments
+                    </p>
+                  </div>
+                  <span className="font-bold text-sky-700 text-base">
+                    ₱35.00 / kg
+                  </span>
+                </div>
+
+                <div className="flex justify-between items-center p-3 rounded-xl bg-slate-50 border border-slate-100">
+                  <div>
+                    <p className="font-semibold text-slate-800">
+                      Comforter & Heavy Linens
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Duvets, blankets, curtains & bedsheets
+                    </p>
+                  </div>
+                  <span className="font-bold text-sky-700 text-base">
+                    ₱45.00 / kg
+                  </span>
+                </div>
+
+                <div className="flex justify-between items-center p-3 rounded-xl bg-slate-50 border border-slate-100">
+                  <div>
+                    <p className="font-semibold text-slate-800">
+                      Express 3-Hour Wash
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Priority same-day rush turnaround
+                    </p>
+                  </div>
+                  <span className="font-bold text-sky-700 text-base">
+                    ₱55.00 / kg
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-between text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-sky-600" />
+                  Real-time Cash & GCash Ledger
+                </span>
+                <span>Role-Based Access Control</span>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        {/* Footer */}
+        <footer className="bg-white border-t border-slate-200 py-5 text-center text-xs text-slate-500">
+          KnK Laundry Center — Accounting Information System (AIS) • Naga City,
+          Camarines Sur
+        </footer>
+
+        {/* POPUP LOGIN MODAL */}
+        {showLoginModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+            <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-7 relative animate-in fade-in zoom-in-95 duration-150">
+              <button
+                onClick={() => setShowLoginModal(false)}
+                aria-label="Close modal"
+                className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="text-center mb-6">
+                <span className="inline-block px-3 py-1 text-xs font-semibold bg-sky-100 text-sky-700 rounded-full mb-2">
+                  KnK WashLedger AIS
+                </span>
+                <h2 className="text-2xl font-bold text-slate-800">
+                  System Sign In
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Enter credentials or select a demo role below
+                </p>
+              </div>
+
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Email Address
+                  </label>
+                  <input
+                    type="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Password
+                  </label>
+                  <input
+                    type="password"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    required
+                  />
+                </div>
+
+                {authError && (
+                  <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg border border-red-200">
+                    {authError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={signingIn}
+                  className="w-full py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-semibold rounded-lg text-sm transition cursor-pointer"
+                >
+                  {signingIn ? "Authenticating..." : "Sign In to Dashboard"}
+                </button>
+              </form>
+
+              <div className="mt-5 pt-4 border-t border-slate-100">
+                <p className="text-xs font-semibold text-slate-500 mb-2">
+                  Quick Demo Role Switcher:
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailInput("admin@knklaundry.demo");
+                      setPasswordInput("Demo1234!");
+                    }}
+                    className="text-left p-2.5 border border-slate-200 rounded-lg hover:bg-sky-50 hover:border-sky-300 transition cursor-pointer"
+                  >
+                    <div className="text-xs font-bold text-slate-800">
+                      Shop Owner (Admin)
+                    </div>
+                    <div className="text-[11px] text-slate-500">Full Access</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailInput("cashier@knklaundry.demo");
+                      setPasswordInput("Demo1234!");
+                    }}
+                    className="text-left p-2.5 border border-slate-200 rounded-lg hover:bg-sky-50 hover:border-sky-300 transition cursor-pointer"
+                  >
+                    <div className="text-xs font-bold text-slate-800">
+                      Attendant (Cashier)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Restricted Delete
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // AUTHENTICATED APP WITH LEFT SIDEBAR NAVIGATION
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col md:flex-row">
+      {/* LEFT SIDEBAR */}
+      <aside className="no-print w-full md:w-64 bg-slate-900 text-white flex flex-col justify-between shrink-0 md:min-h-screen">
+        <div>
+          {/* Brand Header */}
+          <div className="p-5 border-b border-slate-800 flex items-center gap-3">
+            <div className="bg-sky-600 p-2 rounded-lg shrink-0">
+              <Droplets className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold tracking-tight leading-tight">
+                KnK WashLedger
+              </h1>
+              <p className="text-[11px] text-slate-400">
+                KnK Laundry Center AIS
+              </p>
+            </div>
+          </div>
+
+          {/* Sidebar Links */}
+          <nav className="p-3 space-y-1.5">
+            <button
+              onClick={() => setActiveTab("dashboard")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                activeTab === "dashboard"
+                  ? "bg-sky-600 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              }`}
+            >
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
+              Dashboard
+            </button>
+
+            <button
+              onClick={() => setActiveTab("orders")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                activeTab === "orders"
+                  ? "bg-sky-600 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              }`}
+            >
+              <Receipt className="w-4 h-4 shrink-0" />
+              Laundry Billing & A/R
+            </button>
+
+            <button
+              onClick={() => setActiveTab("expenses")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                activeTab === "expenses"
+                  ? "bg-sky-600 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              }`}
+            >
+              <Wallet className="w-4 h-4 shrink-0" />
+              Expenses
+            </button>
+
+            <button
+              onClick={() => setActiveTab("reports")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+                activeTab === "reports"
+                  ? "bg-sky-600 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              }`}
+            >
+              <FileBarChart2 className="w-4 h-4 shrink-0" />
+              Financial Reports
+            </button>
+          </nav>
+        </div>
+
+        {/* User Role & Sign Out at Bottom of Left Sidebar */}
+        <div className="p-4 border-t border-slate-800 space-y-3">
+          <div className="bg-slate-800/70 rounded-xl p-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-400">
+              {isAdmin ? (
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              )}
+              {isAdmin ? "Shop Owner (Admin)" : "Attendant (Cashier)"}
+            </div>
+            <p className="text-[11px] text-slate-400 truncate mt-0.5">
+              {userEmail}
             </p>
           </div>
 
-          {authError && (
-            <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{authError}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full py-2.5 px-4 bg-sky-700 hover:bg-sky-800 text-white font-semibold rounded-lg transition cursor-pointer"
-            >
-              Sign In to System
-            </button>
-          </form>
-
-          <div className="mt-6 pt-4 border-t border-slate-200 text-xs text-slate-600 space-y-2">
-            <p className="font-semibold text-slate-700">Quick Demo Role Switcher:</p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail('admin@knklaundry.demo');
-                  setPassword('Demo1234!');
-                }}
-                className="flex-1 py-1.5 px-2 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 text-left cursor-pointer"
-              >
-                <div className="font-bold">Shop Owner (Admin)</div>
-                <div className="text-[11px] text-slate-500">Full Access</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail('cashier@knklaundry.demo');
-                  setPassword('Demo1234!');
-                }}
-                className="flex-1 py-1.5 px-2 bg-slate-100 hover:bg-slate-200 rounded border border-slate-300 text-left cursor-pointer"
-              >
-                <div className="font-bold">Attendant (Cashier)</div>
-                <div className="text-[11px] text-slate-500">Restricted Delete</div>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* Top Navigation Bar */}
-      <header className="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-4 no-print">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight">KnK WashLedger AIS</h1>
-          <p className="text-xs text-slate-400">KnK Laundry Center — Accounting Information System</p>
-        </div>
-
-        <nav className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer ${
-              activeTab === 'dashboard' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <LayoutDashboard className="w-4 h-4" /> Dashboard
-          </button>
-          <button
-            onClick={() => setActiveTab('billing')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer ${
-              activeTab === 'billing' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <Receipt className="w-4 h-4" /> Laundry Billing &amp; A/R
-          </button>
-          <button
-            onClick={() => setActiveTab('expenses')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer ${
-              activeTab === 'expenses' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <Wallet className="w-4 h-4" /> Expenses
-          </button>
-          <button
-            onClick={() => setActiveTab('reports')}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer ${
-              activeTab === 'reports' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <FileBarChart className="w-4 h-4" /> Financial Reports
-          </button>
-        </nav>
-
-        <div className="flex items-center gap-3">
-          <div className="text-right">
-            <div className="text-xs font-semibold flex items-center gap-1 text-sky-300">
-              <ShieldCheck className="w-3.5 h-3.5" /> {userRoleLabel}
-            </div>
-            <div className="text-[11px] text-slate-400">{session.user.email}</div>
-          </div>
           <button
             onClick={handleLogout}
-            className="p-2 bg-slate-800 hover:bg-red-700 rounded-lg text-slate-200 transition cursor-pointer"
-            title="Sign Out"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-red-600/90 text-slate-200 hover:text-white text-xs font-semibold transition cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-3.5 h-3.5" />
+            Sign Out
           </button>
         </div>
-      </header>
+      </aside>
 
-      {/* Main Content Workspace */}
-      <main className="flex-1 max-w-6xl w-full mx-auto p-6">
-        {/* MODULE 2: EXECUTIVE DASHBOARD */}
-        {activeTab === 'dashboard' && (
+      {/* MAIN CONTENT AREA */}
+      <main className="flex-1 p-6 md:p-8 max-w-6xl w-full mx-auto">
+        {loadingData && (
+          <div className="text-xs text-sky-700 bg-sky-50 border border-sky-200 px-3 py-2 rounded-lg mb-4">
+            Synchronizing live records with Supabase...
+          </div>
+        )}
+
+        {/* MODULE 1: EXECUTIVE DASHBOARD */}
+        {activeTab === "dashboard" && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-xl font-bold text-slate-900">Executive Financial Dashboard</h2>
-              <p className="text-sm text-slate-500">Real-time financial overview synchronized with Supabase</p>
+              <h2 className="text-2xl font-bold text-slate-800">
+                Executive Financial Dashboard
+              </h2>
+              <p className="text-sm text-slate-500">
+                Real-time financial overview synchronized with Supabase
+              </p>
             </div>
 
-            {/* KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div className="text-xs font-semibold text-slate-500 uppercase">Collected Revenue</div>
-                <div className="text-2xl font-bold text-emerald-700 mt-1">
-                  {formatPHP(metrics.collectedRevenue)}
-                </div>
-                <div className="text-xs text-slate-500 mt-1">
-                  Cash: {formatPHP(metrics.cashSales)} | GCash: {formatPHP(metrics.gcashSales)}
-                </div>
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                <p className="text-xs font-semibold text-slate-500 uppercase">
+                  Collected Revenue
+                </p>
+                <p className="text-2xl font-bold text-emerald-600 mt-1">
+                  {formatPHP(totalCollectedRevenue)}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Cash: {formatPHP(cashCollected)} | GCash:{" "}
+                  {formatPHP(gcashCollected)}
+                </p>
               </div>
 
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div className="text-xs font-semibold text-slate-500 uppercase">Pending Pickups (A/R)</div>
-                <div className="text-2xl font-bold text-amber-600 mt-1">
-                  {formatPHP(metrics.pendingReceivables)}
-                </div>
-                <div className="text-xs text-slate-500 mt-1">Uncollected customer orders</div>
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                <p className="text-xs font-semibold text-slate-500 uppercase">
+                  Pending Pickups (A/R)
+                </p>
+                <p className="text-2xl font-bold text-amber-600 mt-1">
+                  {formatPHP(accountsReceivable)}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Uncollected customer orders
+                </p>
               </div>
 
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div className="text-xs font-semibold text-slate-500 uppercase">Total Operating Expenses</div>
-                <div className="text-2xl font-bold text-rose-700 mt-1">
-                  {formatPHP(metrics.totalExpenses)}
-                </div>
-                <div className="text-xs text-slate-500 mt-1">
-                  Cash: {formatPHP(metrics.cashExpenses)} | GCash: {formatPHP(metrics.gcashExpenses)}
-                </div>
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                <p className="text-xs font-semibold text-slate-500 uppercase">
+                  Total Operating Expenses
+                </p>
+                <p className="text-2xl font-bold text-rose-600 mt-1">
+                  {formatPHP(totalExpenses)}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Cash: {formatPHP(cashExpenses)} | GCash:{" "}
+                  {formatPHP(gcashExpenses)}
+                </p>
               </div>
 
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div className="text-xs font-semibold text-slate-500 uppercase">Net Income (Accrual)</div>
-                <div className="text-2xl font-bold text-sky-800 mt-1">{formatPHP(metrics.netIncome)}</div>
-                <div className="text-xs text-slate-500 mt-1">
-                  Net Cash Flow: {formatPHP(metrics.netCashFlow)}
-                </div>
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                <p className="text-xs font-semibold text-slate-500 uppercase">
+                  Net Income (Accrual)
+                </p>
+                <p className="text-2xl font-bold text-sky-700 mt-1">
+                  {formatPHP(netIncomeAccrual)}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Net Cash Flow: {formatPHP(netCashFlow)}
+                </p>
               </div>
             </div>
 
-            {/* Visual Performance Comparison Bar */}
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <h3 className="text-sm font-bold text-slate-800 mb-3">Revenue vs. Expenses Comparison</h3>
-              <div className="space-y-3 text-xs">
+            {/* Visual Revenue vs Expense Bar */}
+            <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+              <h3 className="text-sm font-bold text-slate-800 mb-4">
+                Revenue vs. Expenses Comparison
+              </h3>
+              <div className="space-y-4">
                 <div>
-                  <div className="flex justify-between font-medium mb-1">
-                    <span>Total Billed Revenue ({formatPHP(metrics.totalBilledRevenue)})</span>
+                  <div className="flex justify-between text-xs font-semibold mb-1">
+                    <span>
+                      Total Billed Revenue ({formatPHP(totalBilledRevenue)})
+                    </span>
                     <span>100%</span>
                   </div>
-                  <div className="w-full bg-slate-100 h-4 rounded-full overflow-hidden">
-                    <div className="bg-emerald-600 h-full" style={{ width: '100%' }} />
+                  <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                    <div
+                      className="bg-emerald-500 h-full rounded-full"
+                      style={{ width: "100%" }}
+                    />
                   </div>
                 </div>
                 <div>
-                  <div className="flex justify-between font-medium mb-1">
-                    <span>Total Operating Expenses ({formatPHP(metrics.totalExpenses)})</span>
+                  <div className="flex justify-between text-xs font-semibold mb-1">
                     <span>
-                      {metrics.totalBilledRevenue > 0
-                        ? Math.round((metrics.totalExpenses / metrics.totalBilledRevenue) * 100)
+                      Total Operating Expenses ({formatPHP(totalExpenses)})
+                    </span>
+                    <span>
+                      {totalBilledRevenue > 0
+                        ? Math.round(
+                            (totalExpenses / totalBilledRevenue) * 100
+                          )
                         : 0}
                       %
                     </span>
                   </div>
-                  <div className="w-full bg-slate-100 h-4 rounded-full overflow-hidden">
+                  <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
                     <div
-                      className="bg-rose-600 h-full"
+                      className="bg-rose-500 h-full rounded-full"
                       style={{
                         width: `${
-                          metrics.totalBilledRevenue > 0
-                            ? Math.min(100, (metrics.totalExpenses / metrics.totalBilledRevenue) * 100)
+                          totalBilledRevenue > 0
+                            ? Math.min(
+                                100,
+                                (totalExpenses / totalBilledRevenue) * 100
+                              )
                             : 0
                         }%`,
                       }}
@@ -476,43 +729,53 @@ export default function KnKWashLedgerApp() {
               </div>
             </div>
 
-            {/* Recent Transactions */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-3 border-b border-slate-200 font-bold text-sm text-slate-800">
-                Recent Laundry Job Orders
+            {/* Recent Job Orders Table */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 className="text-sm font-bold text-slate-800">
+                  Recent Laundry Job Orders
+                </h3>
+                <button
+                  onClick={() => setActiveTab("orders")}
+                  className="text-xs font-semibold text-sky-600 hover:underline cursor-pointer"
+                >
+                  Manage All Orders →
+                </button>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
-                      <th className="px-4 py-3">Job No.</th>
-                      <th className="px-4 py-3">Customer</th>
-                      <th className="px-4 py-3">Service</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Total</th>
+                      <th className="px-6 py-3">Job No.</th>
+                      <th className="px-6 py-3">Customer</th>
+                      <th className="px-6 py-3">Service</th>
+                      <th className="px-6 py-3">Status</th>
+                      <th className="px-6 py-3 text-right">Total</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {jobOrders.slice(0, 5).map((job) => (
-                      <tr key={job.id}>
-                        <td className="px-4 py-2.5 font-mono text-xs font-bold">{job.job_no}</td>
-                        <td className="px-4 py-2.5">{job.customer_name}</td>
-                        <td className="px-4 py-2.5">
-                          {job.service_type} ({job.weight_kg} kg)
+                  <tbody className="divide-y divide-slate-100">
+                    {orders.slice(0, 5).map((order) => (
+                      <tr key={order.id}>
+                        <td className="px-6 py-3 font-semibold text-slate-700">
+                          {order.job_no}
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-6 py-3">{order.customer_name}</td>
+                        <td className="px-6 py-3 text-slate-500">
+                          {order.service_type} ({order.weight_kg} kg)
+                        </td>
+                        <td className="px-6 py-3">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                              job.payment_status === 'Unpaid - Receivable'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-emerald-100 text-emerald-800'
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                              order.payment_status.startsWith("Paid")
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-amber-50 text-amber-700"
                             }`}
                           >
-                            {job.payment_status}
+                            {order.payment_status}
                           </span>
                         </td>
-                        <td className="px-4 py-2.5 text-right font-semibold">
-                          {formatPHP(Number(job.total_amount))}
+                        <td className="px-6 py-3 text-right font-semibold">
+                          {formatPHP(Number(order.total_amount))}
                         </td>
                       </tr>
                     ))}
@@ -523,157 +786,166 @@ export default function KnKWashLedgerApp() {
           </div>
         )}
 
-        {/* MODULE 3: LAUNDRY BILLING & ACCOUNTS RECEIVABLE */}
-        {activeTab === 'billing' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* New Job Order Form */}
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm h-fit">
-              <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
-                <PlusCircle className="w-4 h-4 text-sky-700" /> New Laundry Job Order
-              </h3>
-              <form onSubmit={handleAddJobOrder} className="space-y-3 text-sm">
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Customer Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g., Ana Reyes"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Service Type</label>
-                  <select
-                    value={serviceType}
-                    onChange={(e) => setServiceType(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  >
-                    <option value="Wash-Dry-Fold">Wash-Dry-Fold (₱35/kg)</option>
-                    <option value="Comforter & Linens">Comforter &amp; Linens (₱45/kg)</option>
-                    <option value="Dry Only">Dry Only (₱25/kg)</option>
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">Weight (kg)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="1"
-                      required
-                      value={weightKg}
-                      onChange={(e) => setWeightKg(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">Add-on Fee (₱)</label>
-                    <input
-                      type="number"
-                      step="1"
-                      min="0"
-                      value={addonFee}
-                      onChange={(e) => setAddonFee(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Payment Status</label>
-                  <select
-                    value={paymentStatus}
-                    onChange={(e) => setPaymentStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  >
-                    <option value="Paid - Cash">Paid - Cash</option>
-                    <option value="Paid - GCash">Paid - GCash</option>
-                    <option value="Unpaid - Receivable">Unpaid - Pay Upon Pickup (A/R)</option>
-                  </select>
-                </div>
-
-                <div className="p-3 bg-slate-100 rounded-lg flex justify-between items-center">
-                  <span className="font-medium text-slate-700">Computed Total:</span>
-                  <span className="text-lg font-bold text-sky-800">{formatPHP(computedJobTotal)}</span>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-2.5 bg-sky-700 hover:bg-sky-800 text-white font-semibold rounded-lg cursor-pointer"
-                >
-                  Save Job Order
-                </button>
-              </form>
+        {/* MODULE 2: LAUNDRY BILLING & ACCOUNTS RECEIVABLE */}
+        {activeTab === "orders" && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold text-slate-800">
+                Laundry Job-Order Billing & A/R
+              </h2>
+              <p className="text-sm text-slate-500">
+                Record customer wash loads, compute weight fees, and settle
+                unpaid pickups
+              </p>
             </div>
 
-            {/* Job Orders & Receivable Tracker Table */}
-            <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center">
-                <h3 className="font-bold text-base text-slate-900">Job Orders &amp; Receivable Tracker</h3>
-                <span className="text-xs text-slate-500">
-                  {isAdmin ? 'Admin: Delete Enabled' : 'Cashier: Delete Restricted'}
-                </span>
+            <form
+              onSubmit={handleAddOrder}
+              className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 md:grid-cols-6 gap-4 items-end"
+            >
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Customer Name
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g., Ana Reyes"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  required
+                />
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Service Type
+                </label>
+                <select
+                  value={serviceType}
+                  onChange={(e) => setServiceType(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                >
+                  <option value="Wash-Dry-Fold">Wash-Dry-Fold (₱35/kg)</option>
+                  <option value="Comforter & Linens">
+                    Comforter & Linens (₱45/kg)
+                  </option>
+                  <option value="Express 3-Hour Wash">
+                    Express 3-Hr (₱55/kg)
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Weight (kg)
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="1"
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Payment Status
+                </label>
+                <select
+                  value={paymentStatus}
+                  onChange={(e) => setPaymentStatus(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                >
+                  <option value="Paid - Cash">Paid - Cash</option>
+                  <option value="Paid - GCash">Paid - GCash</option>
+                  <option value="Unpaid - Receivable">
+                    Unpaid - Receivable
+                  </option>
+                </select>
+              </div>
+
+              <button
+                type="submit"
+                className="flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white font-semibold py-2 px-4 rounded-lg text-sm transition cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" />
+                Save Order
+              </button>
+            </form>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
-                      <th className="px-4 py-3">Job No.</th>
-                      <th className="px-4 py-3">Customer &amp; Details</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                      <th className="px-4 py-3 text-center">Actions</th>
+                      <th className="px-6 py-3">Job No.</th>
+                      <th className="px-6 py-3">Customer</th>
+                      <th className="px-6 py-3">Service & Weight</th>
+                      <th className="px-6 py-3">Total Amount</th>
+                      <th className="px-6 py-3">Status</th>
+                      <th className="px-6 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {jobOrders.map((job) => (
-                      <tr key={job.id}>
-                        <td className="px-4 py-3 font-mono text-xs font-bold">{job.job_no}</td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{job.customer_name}</div>
-                          <div className="text-xs text-slate-500">
-                            {job.service_type} • {job.weight_kg} kg @ ₱{job.rate_per_kg}
-                          </div>
+                  <tbody className="divide-y divide-slate-100">
+                    {orders.map((order) => (
+                      <tr key={order.id}>
+                        <td className="px-6 py-3 font-semibold">
+                          {order.job_no}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-6 py-3">{order.customer_name}</td>
+                        <td className="px-6 py-3 text-slate-500">
+                          {order.service_type} — {order.weight_kg} kg
+                        </td>
+                        <td className="px-6 py-3 font-bold">
+                          {formatPHP(Number(order.total_amount))}
+                        </td>
+                        <td className="px-6 py-3">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                              job.payment_status === 'Unpaid - Receivable'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-emerald-100 text-emerald-800'
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                              order.payment_status.startsWith("Paid")
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-amber-50 text-amber-700"
                             }`}
                           >
-                            {job.payment_status}
+                            {order.payment_status}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right font-semibold">
-                          {formatPHP(Number(job.total_amount))}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <div className="flex items-center justify-center gap-1">
-                            {job.payment_status === 'Unpaid - Receivable' && (
+                        <td className="px-6 py-3 text-right space-x-2">
+                          {order.payment_status === "Unpaid - Receivable" && (
+                            <>
                               <button
-                                onClick={() => handleMarkAsPaid(job.id, 'Paid - Cash')}
-                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs rounded flex items-center gap-1 cursor-pointer"
-                                title="Collect Cash Payment"
+                                onClick={() =>
+                                  handleMarkPaid(order.id, "Paid - Cash")
+                                }
+                                className="inline-flex items-center gap-1 text-xs bg-emerald-600 text-white px-2.5 py-1 rounded hover:bg-emerald-700 cursor-pointer"
                               >
-                                <CheckCircle2 className="w-3 h-3" /> Collect
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Collect Cash
                               </button>
-                            )}
-                            {isAdmin && (
                               <button
-                                onClick={() => handleDeleteJobOrder(job.id)}
-                                className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                                title="Delete Record (Admin Only)"
+                                onClick={() =>
+                                  handleMarkPaid(order.id, "Paid - GCash")
+                                }
+                                className="inline-flex items-center gap-1 text-xs bg-sky-600 text-white px-2.5 py-1 rounded hover:bg-sky-700 cursor-pointer"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Sparkles className="w-3.5 h-3.5" />
+                                Collect GCash
                               </button>
-                            )}
-                          </div>
+                            </>
+                          )}
+                          {isAdmin && (
+                            <button
+                              onClick={() => handleDeleteOrder(order.id)}
+                              title="Admin Delete"
+                              className="inline-flex items-center text-xs text-rose-600 hover:bg-rose-50 p-1.5 rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -684,108 +956,128 @@ export default function KnKWashLedgerApp() {
           </div>
         )}
 
-        {/* MODULE 4: EXPENSE MANAGEMENT */}
-        {activeTab === 'expenses' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm h-fit">
-              <h3 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
-                <PlusCircle className="w-4 h-4 text-rose-700" /> Record Shop Expense
-              </h3>
-              <form onSubmit={handleAddExpense} className="space-y-3 text-sm">
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Expense Category</label>
-                  <select
-                    value={expCategory}
-                    onChange={(e) => setExpCategory(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  >
-                    <option value="Detergents & Supplies">Detergents &amp; Supplies</option>
-                    <option value="LPG & Dryer Gas">LPG &amp; Dryer Gas</option>
-                    <option value="Electricity & Water">Electricity &amp; Water</option>
-                    <option value="Store Rent">Store Rent</option>
-                    <option value="Miscellaneous">Miscellaneous</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Description</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g., 10L Liquid Detergent Refill"
-                    value={expDescription}
-                    onChange={(e) => setExpDescription(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">Payment Mode</label>
-                    <select
-                      value={expMode}
-                      onChange={(e) => setExpMode(e.target.value as any)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                    >
-                      <option value="Cash">Cash</option>
-                      <option value="GCash">GCash</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">Amount (₱)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="1"
-                      required
-                      placeholder="0.00"
-                      value={expAmount}
-                      onChange={(e) => setExpAmount(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-2.5 bg-rose-700 hover:bg-rose-800 text-white font-semibold rounded-lg cursor-pointer"
-                >
-                  Record Expense
-                </button>
-              </form>
+        {/* MODULE 3: OPERATING EXPENSES */}
+        {activeTab === "expenses" && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold text-slate-800">
+                Shop Operating Expenses
+              </h2>
+              <p className="text-sm text-slate-500">
+                Log detergents, LPG tank refills, utilities, and store rent
+              </p>
             </div>
 
-            <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-3 border-b border-slate-200 font-bold text-base text-slate-900">
-                Operating Expense Ledger
+            <form
+              onSubmit={handleAddExpense}
+              className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 md:grid-cols-5 gap-4 items-end"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Expense Category
+                </label>
+                <select
+                  value={expenseCategory}
+                  onChange={(e) => setExpenseCategory(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                >
+                  <option value="Detergents & Supplies">
+                    Detergents & Supplies
+                  </option>
+                  <option value="LPG & Dryer Gas">LPG & Dryer Gas</option>
+                  <option value="Electricity & Water">
+                    Electricity & Water
+                  </option>
+                  <option value="Store Rent">Store Rent</option>
+                  <option value="Staff Wages">Staff Wages</option>
+                </select>
               </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Description / Supplier Note
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g., 1x 50kg LPG Refill"
+                  value={expenseDesc}
+                  onChange={(e) => setExpenseDesc(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Amount (PHP) & Mode
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    placeholder="0.00"
+                    value={expenseAmount}
+                    onChange={(e) => setExpenseAmount(e.target.value)}
+                    className="w-2/3 px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                    required
+                  />
+                  <select
+                    value={expenseMode}
+                    onChange={(e) => setExpenseMode(e.target.value)}
+                    className="w-1/3 px-2 py-2 border border-slate-300 rounded-lg text-xs"
+                  >
+                    <option value="Cash">Cash</option>
+                    <option value="GCash">GCash</option>
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold py-2 px-4 rounded-lg text-sm transition cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" />
+                Log Expense
+              </button>
+            </form>
+
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Category</th>
-                      <th className="px-4 py-3">Description</th>
-                      <th className="px-4 py-3">Mode</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                      {isAdmin && <th className="px-4 py-3 text-center">Delete</th>}
+                      <th className="px-6 py-3">Date</th>
+                      <th className="px-6 py-3">Category</th>
+                      <th className="px-6 py-3">Description</th>
+                      <th className="px-6 py-3">Mode</th>
+                      <th className="px-6 py-3 text-right">Amount</th>
+                      {isAdmin && <th className="px-6 py-3 text-right">Action</th>}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
+                  <tbody className="divide-y divide-slate-100">
                     {expenses.map((exp) => (
                       <tr key={exp.id}>
-                        <td className="px-4 py-3 text-xs text-slate-500">{exp.expense_date}</td>
-                        <td className="px-4 py-3 font-medium">{exp.category}</td>
-                        <td className="px-4 py-3 text-slate-600">{exp.description}</td>
-                        <td className="px-4 py-3 text-xs">{exp.payment_mode}</td>
-                        <td className="px-4 py-3 text-right font-semibold text-rose-700">
+                        <td className="px-6 py-3 text-slate-500">
+                          {exp.expense_date}
+                        </td>
+                        <td className="px-6 py-3 font-semibold">
+                          {exp.category}
+                        </td>
+                        <td className="px-6 py-3">{exp.description}</td>
+                        <td className="px-6 py-3">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-xs font-medium">
+                            {exp.payment_mode}
+                          </span>
+                        </td>
+                        <td className="px-6 py-3 text-right font-bold text-rose-600">
                           {formatPHP(Number(exp.amount))}
                         </td>
                         {isAdmin && (
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-6 py-3 text-right">
                             <button
                               onClick={() => handleDeleteExpense(exp.id)}
-                              className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                              className="text-rose-600 hover:bg-rose-50 p-1.5 rounded cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -800,75 +1092,98 @@ export default function KnKWashLedgerApp() {
           </div>
         )}
 
-        {/* MODULE 5: FINANCIAL REPORTS */}
-        {activeTab === 'reports' && (
+        {/* MODULE 4: FINANCIAL REPORTS */}
+        {activeTab === "reports" && (
           <div className="space-y-6">
             <div className="flex justify-between items-center no-print">
               <div>
-                <h2 className="text-xl font-bold text-slate-900">Financial Statements &amp; Summaries</h2>
-                <p className="text-sm text-slate-500">Auto-generated from live Supabase transaction records</p>
+                <h2 className="text-2xl font-bold text-slate-800">
+                  Financial Statements & Summaries
+                </h2>
+                <p className="text-sm text-slate-500">
+                  Auto-generated from live Supabase transaction records
+                </p>
               </div>
               <button
                 onClick={() => window.print()}
-                className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg cursor-pointer"
+                className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer"
               >
-                <Printer className="w-4 h-4" /> Print / Save as PDF
+                <Printer className="w-4 h-4" />
+                Print / Save as PDF
               </button>
             </div>
 
-            {/* Statement of Comprehensive Income */}
-            <div className="bg-white p-8 rounded-xl border border-slate-300 shadow-sm max-w-3xl mx-auto">
-              <div className="text-center border-b border-slate-300 pb-4 mb-6">
-                <h3 className="text-lg font-bold uppercase tracking-wide">KnK Laundry Center</h3>
-                <p className="text-sm font-semibold text-slate-700">Statement of Comprehensive Income</p>
-                <p className="text-xs text-slate-500">Naga City, Camarines Sur (Illustrative Period Summary)</p>
+            <div className="bg-white p-8 rounded-xl border border-slate-200 shadow-xs max-w-3xl mx-auto">
+              <div className="text-center border-b border-slate-200 pb-4 mb-6">
+                <h3 className="text-lg font-bold text-slate-900">
+                  KNK LAUNDRY CENTER
+                </h3>
+                <p className="text-sm text-slate-600">
+                  Statement of Comprehensive Income
+                </p>
+                <p className="text-xs text-slate-400">
+                  Naga City, Camarines Sur (Illustrative Period Summary)
+                </p>
               </div>
 
               <div className="space-y-4 text-sm">
                 <div>
-                  <div className="font-bold text-slate-800 uppercase text-xs mb-2">Service Revenues</div>
-                  <div className="flex justify-between py-1 pl-4">
-                    <span>Collected Laundry Service Revenue (Cash)</span>
-                    <span>{formatPHP(metrics.cashSales)}</span>
+                  <h4 className="font-bold text-slate-800 uppercase text-xs tracking-wider mb-2">
+                    Service Revenues
+                  </h4>
+                  <div className="flex justify-between py-1">
+                    <span className="text-slate-600 pl-3">
+                      Collected Laundry Service Revenue (Cash)
+                    </span>
+                    <span className="font-medium">
+                      {formatPHP(cashCollected)}
+                    </span>
                   </div>
-                  <div className="flex justify-between py-1 pl-4">
-                    <span>Collected Laundry Service Revenue (GCash)</span>
-                    <span>{formatPHP(metrics.gcashSales)}</span>
+                  <div className="flex justify-between py-1">
+                    <span className="text-slate-600 pl-3">
+                      Collected Laundry Service Revenue (GCash)
+                    </span>
+                    <span className="font-medium">
+                      {formatPHP(gcashCollected)}
+                    </span>
                   </div>
-                  <div className="flex justify-between py-1 pl-4">
-                    <span>Uncollected Pickup Revenue (Accounts Receivable)</span>
-                    <span>{formatPHP(metrics.pendingReceivables)}</span>
+                  <div className="flex justify-between py-1">
+                    <span className="text-slate-600 pl-3">
+                      Uncollected Pickup Revenue (Accounts Receivable)
+                    </span>
+                    <span className="font-medium">
+                      {formatPHP(accountsReceivable)}
+                    </span>
                   </div>
-                  <div className="flex justify-between py-2 font-bold border-t border-slate-300 mt-1">
+                  <div className="flex justify-between py-2 border-t border-slate-200 font-bold text-slate-900 mt-1">
                     <span>Total Billed Service Revenue</span>
-                    <span>{formatPHP(metrics.totalBilledRevenue)}</span>
+                    <span>{formatPHP(totalBilledRevenue)}</span>
                   </div>
                 </div>
 
-                <div>
-                  <div className="font-bold text-slate-800 uppercase text-xs mb-2">Operating Expenses</div>
-                  {expenses.map((exp) => (
-                    <div key={exp.id} className="flex justify-between py-1 pl-4 text-slate-700">
-                      <span>
-                        {exp.category} — {exp.description} ({exp.payment_mode})
-                      </span>
-                      <span>{formatPHP(Number(exp.amount))}</span>
-                    </div>
-                  ))}
-                  <div className="flex justify-between py-2 font-bold border-t border-slate-300 mt-1">
+                <div className="pt-2">
+                  <h4 className="font-bold text-slate-800 uppercase text-xs tracking-wider mb-2">
+                    Operating Expenses
+                  </h4>
+                  <div className="flex justify-between py-2 border-t border-slate-200 font-bold text-slate-900">
                     <span>Total Operating Expenses</span>
-                    <span>({formatPHP(metrics.totalExpenses)})</span>
+                    <span>({formatPHP(totalExpenses)})</span>
                   </div>
                 </div>
 
-                <div className="flex justify-between py-3 text-base font-bold border-t-2 border-b-2 border-slate-900">
+                <div className="pt-4 border-t-2 border-slate-900 flex justify-between items-center text-base font-bold text-slate-900">
                   <span>NET INCOME (ACCRUAL BASIS)</span>
-                  <span>{formatPHP(metrics.netIncome)}</span>
+                  <span>{formatPHP(netIncomeAccrual)}</span>
                 </div>
 
-                <div className="pt-2 text-xs text-slate-600 flex justify-between">
-                  <span>Net Operating Cash Flow (Collected Cash/GCash minus Paid Expenses):</span>
-                  <span className="font-bold text-slate-900">{formatPHP(metrics.netCashFlow)}</span>
+                <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-xs text-slate-600">
+                  <span>
+                    Net Operating Cash Flow (Collected Cash/GCash minus Paid
+                    Expenses):
+                  </span>
+                  <span className="font-bold text-slate-800">
+                    {formatPHP(netCashFlow)}
+                  </span>
                 </div>
               </div>
             </div>
